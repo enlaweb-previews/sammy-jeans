@@ -271,6 +271,94 @@
     $('#tablero').innerHTML = '<p class="cargando">Cargando…</p>';
     api({ accion: 'tablero' }).then(pintarTablero).catch(function (err) { $('#tablero').innerHTML = '<p class="cargando">' + esc(err.message) + '</p>'; });
   }
+  function pesosCorto(n) {
+    n = Math.round(Number(n) || 0);
+    if (n <= 0) return '$0';
+    if (n < 1000) return '$' + n;
+    if (n < 1000000) {
+      var k = n / 1000, t = k >= 100 ? Math.round(k) : Math.round(k * 10) / 10;
+      return '$' + String(t).replace('.', ',') + 'k';
+    }
+    var m = Math.round(n / 1e5) / 10;
+    return '$' + String(m >= 10 ? Math.round(m) : m).replace('.', ',') + ' M';
+  }
+  function ticksEje(max) {
+    max = Math.max(Number(max) || 0, 0);
+    if (max === 0) return { top: 1, ticks: [0, 1] };
+    var raw = max / 3, exp = Math.pow(10, Math.floor(Math.log(raw) / Math.log(10))), n = raw / exp, step;
+    if (n <= 1) step = exp;
+    else if (n <= 2) step = 2 * exp;
+    else if (n <= 2.5) step = 2.5 * exp;
+    else if (n <= 5) step = 5 * exp;
+    else step = 10 * exp;
+    var top = Math.ceil(max / step) * step, ticks = [], v;
+    for (v = 0; v <= top + step / 2; v += step) ticks.push(v);
+    return { top: top, ticks: ticks };
+  }
+  function htmlGrafVentas(dias, hoyIso) {
+    dias = dias || [];
+    var n = dias.length, i, d, tot = 0, best = null, max = 0;
+    for (i = 0; i < n; i++) {
+      d = dias[i]; tot += d.total;
+      if (d.total > max) max = d.total;
+      if (d.total > 0 && (!best || d.total >= best.total)) best = d;
+    }
+    var eje = ticksEje(max), meses = [];
+    for (i = 0; i < n; i++) {
+      var parts = String(dias[i].dia).split('-'), mesN = Number(parts[1]), nom = MESES[mesN - 1].slice(0, 3);
+      if (!meses.length || meses[meses.length - 1].m !== mesN) meses.push({ m: mesN, nom: nom, from: i + 1, to: i + 1 });
+      else meses[meses.length - 1].to = i + 1;
+    }
+    var h = '<div class="panel graf-panel"><h3>Ventas últimos ' + n + ' días</h3>';
+    h += '<div class="graf-resumen"><span><small>Total</small><b>' + pesos(tot) + '</b></span>';
+    h += '<span><small>Mejor día</small><b>' + (best ? (Number(best.dia.slice(8)) + ' ' + MESES[Number(best.dia.slice(5, 7)) - 1].slice(0, 3) + ' · ' + pesosCorto(best.total)) : '—') + '</b></span>';
+    h += '<span><small>Promedio</small><b>' + pesosCorto(n ? tot / n : 0) + ' / día</b></span></div>';
+    if (n > 16) h += '<p class="graf-hint">Desliza para ver los ' + n + ' días →</p>';
+    h += '<div class="graf"><div class="graf-eje">';
+    for (i = 0; i < eje.ticks.length; i++) h += '<span style="bottom:' + (eje.ticks[i] / eje.top * 100) + '%">' + (eje.ticks[i] === 0 ? '$0' : pesosCorto(eje.ticks[i])) + '</span>';
+    h += '</div><div class="graf-scroll"><div class="graf-lienzo" style="--n:' + n + '">';
+    h += '<div class="graf-plot"><div class="graf-grid">';
+    for (i = 0; i < eje.ticks.length; i++) h += '<i style="bottom:' + (eje.ticks[i] / eje.top * 100) + '%"></i>';
+    h += '</div><div class="graf-barras">';
+    for (i = 0; i < n; i++) {
+      d = dias[i];
+      var diaN = Number(String(d.dia).slice(8)), mesNom = MESES[Number(String(d.dia).slice(5, 7)) - 1];
+      var esHoy = d.dia === hoyIso, pct = eje.top ? Math.round(d.total / eje.top * 1000) / 10 : 0;
+      var wd = new Date(d.dia + 'T12:00:00-05:00').toLocaleDateString('es-CO', { weekday: 'long', timeZone: 'America/Bogota' });
+      var tip = esc(wd + ' ' + diaN + ' de ' + mesNom + (esHoy ? ' (hoy)' : '') + ' · ' + pesos(d.total));
+      h += '<button type="button" class="gbar' + (esHoy ? ' hoy' : '') + (d.total <= 0 ? ' cero' : '') + '" data-tip="' + tip + '" aria-label="' + tip + '">';
+      h += '<span class="gbar-val">' + (d.total <= 0 ? '—' : pesosCorto(d.total)) + '</span>';
+      h += '<span class="gbar-col" style="height:' + (d.total > 0 ? Math.max(pct, 4) : 1.5) + '%"></span></button>';
+    }
+    h += '</div></div><div class="graf-fechas">';
+    for (i = 0; i < n; i++) h += '<span' + (dias[i].dia === hoyIso ? ' class="hoy"' : '') + '>' + Number(String(dias[i].dia).slice(8)) + '</span>';
+    h += '</div><div class="graf-meses">';
+    for (i = 0; i < meses.length; i++) h += '<span style="grid-column:' + meses[i].from + ' / ' + (meses[i].to + 1) + '">' + meses[i].nom + '</span>';
+    h += '</div></div></div></div><div class="graf-tip" hidden></div></div>';
+    return h;
+  }
+  function activarGrafica(root) {
+    var panel = $('.graf-panel', root); if (!panel) return;
+    var tip = $('.graf-tip', panel);
+    var cerrar = function () { tip.hidden = true; $$('.gbar.on', panel).forEach(function (b) { b.classList.remove('on'); }); };
+    panel.onclick = function (e) {
+      var b = e.target.closest ? e.target.closest('.gbar') : null;
+      if (!b || !panel.contains(b)) { cerrar(); return; }
+      e.preventDefault();
+      if (b.classList.contains('on')) { cerrar(); return; }
+      cerrar();
+      b.classList.add('on');
+      tip.textContent = b.getAttribute('data-tip');
+      tip.hidden = false;
+      var gr = panel.getBoundingClientRect(), br = b.getBoundingClientRect();
+      var tw = tip.offsetWidth, th = tip.offsetHeight;
+      var left = br.left + br.width / 2 - gr.left - tw / 2;
+      tip.style.left = Math.min(Math.max(8, left), gr.width - tw - 8) + 'px';
+      tip.style.top = Math.max(8, br.top - gr.top - th - 8) + 'px';
+    };
+    var sc = $('.graf-scroll', panel);
+    if (sc) sc.addEventListener('scroll', cerrar, { passive: true });
+  }
   function pintarTablero(j) {
     var r = j.resumen, h = '';
     h += '<button type="button" class="chip-cumple" id="ir-cumples"><span>🎂 <b>' + j.cumpleHoy.length + ' hoy</b> · ' + j.cumpleMes.length + ' este mes</span><span class="hint">Ver en Clientes ›</span></button>';
@@ -283,9 +371,7 @@
       return '<div class="item"><div class="izq"><b>' + esc(v.cliente) + ' · ' + pesos(v.total) + '</b><small>' + esc(v.producto) + ' · ' + esc(v.color) + ' · ' + esc(v.talla) + '<br>' + esc(v.entrega) + (v.direccion ? ' · ' + esc(v.direccion) : '') + ' · ' + esc(v.medio) + '</small>' + etiqueta(v) + '</div>' +
         '<div class="der"><button class="btn btn-oro btn-sm" type="button" data-id="' + v.id + '" data-est="' + v.siguiente + '">' + ACCION[v.siguiente] + '</button></div></div>';
     }).join('') : '<p class="cargando">No hay pedidos pendientes.</p>') + '</div>';
-    var max = Math.max.apply(null, j.dias.map(function (d) { return d.total; })) || 1;
-    h += '<div class="panel"><h3>Ventas últimos 14 días</h3><div class="barras">' + j.dias.map(function (d, i) { return '<div class="' + (i === j.dias.length - 1 ? 'hoy' : '') + '" style="height:' + Math.max(2, Math.round(d.total / max * 100)) + '%" title="' + d.dia + ': ' + pesos(d.total) + '"></div>'; }).join('') +
-      '</div><div class="ejes"><span>' + j.dias[0].dia.slice(8) + '/' + j.dias[0].dia.slice(5, 7) + '</span><span>Hoy</span></div></div>';
+    h += htmlGrafVentas(j.dias, j.hoy);
     h += '<div class="panel"><h3>Prendas más vendidas <small>60 días</small></h3>' + ranking(j.productos, 'unidades') + '</div>';
     h += '<div class="panel"><h3>Tallas más vendidas <small>60 días</small></h3>' + ranking(j.tallas, 'unidades') + '</div>';
     h += '<div class="panel"><h3>Colores más vendidos</h3>' + ranking(j.colores, 'unidades') + '</div>';
@@ -301,6 +387,7 @@
     h += '<p style="text-align:center;color:var(--gris);font-size:13px">Actualizado: ' + fechaCorta(j.generado) + ' · <a href="#" id="recargar">Actualizar</a></p>';
     var t = $('#tablero'); t.innerHTML = h;
     $('#ir-cumples').onclick = function () { pestana('clientes'); };
+    activarGrafica(t);
     $('#recargar').onclick = function (e) { e.preventDefault(); cargarTablero(); };
     $$('[data-est]', t).forEach(function (b) {
       b.onclick = function () {

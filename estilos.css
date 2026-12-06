@@ -177,10 +177,35 @@ details.crm summary{font-size:14px;color:var(--oro-prof);font-weight:500;cursor:
 .btn-ico{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#1fa855;color:#fff;border:0;flex:none}
 .btn-ico svg{width:22px;height:22px}
 .btn-ed{background:var(--marfil);color:var(--negro);font-size:13px;border:0;border-radius:10px;padding:0 12px;height:42px;font-family:Poppins}
-.barras{display:flex;align-items:flex-end;gap:4px;height:110px;margin-top:6px}
-.barras div{flex:1;background:var(--oro);border-radius:4px 4px 0 0;min-height:2px;position:relative}
-.barras div.hoy{background:var(--negro)}
-.ejes{display:flex;justify-content:space-between;font-size:11px;color:var(--gris);margin-top:4px}
+.graf-resumen{display:grid;grid-template-columns:1.1fr 1.2fr 1fr;gap:8px;margin:2px 0 12px;padding-bottom:10px;border-bottom:1px solid var(--marfil)}
+.graf-resumen span{display:flex;flex-direction:column;gap:1px;min-width:0}
+.graf-resumen small{font-size:10px;color:var(--gris);letter-spacing:.06em;text-transform:uppercase;font-weight:500}
+.graf-resumen b{font:500 13px Poppins;color:var(--negro);line-height:1.25}
+.graf-hint{margin:0 0 8px;font-size:11px;color:var(--gris)}
+.graf-panel{position:relative}
+.graf{display:flex;align-items:flex-start;gap:4px}
+.graf-eje{width:40px;height:140px;margin-top:36px;position:relative;flex:none}
+.graf-eje span{position:absolute;right:2px;transform:translateY(50%);font-size:9px;color:var(--gris);line-height:1;white-space:nowrap}
+.graf-scroll{flex:1;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.graf-lienzo{min-width:max(100%,calc(var(--n,14)*16px + (var(--n,14) - 1)*3px))}
+.graf-plot{position:relative;height:140px;padding-top:36px;box-sizing:content-box}
+.graf-grid{position:absolute;left:0;right:0;top:36px;bottom:0;pointer-events:none}
+.graf-grid i{position:absolute;left:0;right:0;border-top:1px solid rgba(10,10,10,.1)}
+.graf-grid i:first-child{border-top-color:rgba(10,10,10,.22)}
+.graf-barras,.graf-fechas,.graf-meses{display:grid;grid-template-columns:repeat(var(--n,14),minmax(16px,1fr));gap:3px}
+.graf-barras{position:relative;z-index:1;height:140px}
+.gbar{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;width:100%;height:100%;margin:0;padding:0;border:0;background:transparent;position:relative;cursor:pointer;font-family:Poppins;-webkit-tap-highlight-color:transparent}
+.gbar-col{width:70%;max-width:16px;border-radius:3px 3px 0 0;background:var(--oro);min-height:2px;display:block}
+.gbar.hoy .gbar-col{background:var(--negro)}
+.gbar.cero .gbar-col{background:var(--perla);min-height:2px}
+.gbar.on .gbar-col{box-shadow:0 0 0 2px var(--oro-prof)}
+.gbar-val{writing-mode:vertical-rl;transform:rotate(180deg);font-size:8px;font-weight:500;line-height:1;margin-bottom:3px;color:var(--negro);white-space:nowrap;pointer-events:none}
+.gbar.cero .gbar-val{color:var(--gris);opacity:.75}
+.graf-fechas{margin-top:5px;font-size:9px;color:var(--gris);text-align:center;line-height:1.15}
+.graf-fechas .hoy{color:var(--negro);font-weight:600}
+.graf-meses{font-size:9px;color:var(--oro-prof);font-weight:500;text-transform:lowercase;margin-top:1px}
+.graf-meses span{text-align:left;padding-left:1px;border-top:1px solid var(--perla);margin-top:2px;padding-top:2px}
+.graf-tip{position:absolute;z-index:5;background:var(--negro);color:var(--perla);border:1px solid var(--oro-prof);border-radius:10px;padding:8px 10px;font-size:12px;font-weight:400;line-height:1.35;max-width:calc(100% - 16px);box-shadow:0 8px 20px rgba(10,10,10,.25);pointer-events:none}
 .rank{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:14px}
 .rank .n{width:96px;flex:none;color:var(--negro);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rank .b{flex:1;background:var(--marfil);border-radius:6px;height:12px;overflow:hidden}
