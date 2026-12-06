@@ -21,13 +21,89 @@
   function waNegocio(texto) { return 'https://wa.me/' + C.WHATSAPP + '?text=' + encodeURIComponent(texto); }
   function waCliente(cel, texto) { return 'https://wa.me/57' + String(cel).replace(/\D/g, '').slice(-10) + '?text=' + encodeURIComponent(texto); }
 
+
+  // ---------- Promoción (franja + descuento) ----------
+  var PROMO = { promoActiva: false, promoVigente: false, promoTexto: '', promoDescuentoPct: 0, promoHasta: '', promoAlcance: 'todos', promoProductos: [] };
+  function setPromo(c) {
+    c = c || {};
+    PROMO.promoActiva = !!c.promoActiva;
+    PROMO.promoTexto = String(c.promoTexto || '');
+    PROMO.promoDescuentoPct = Math.max(0, Math.min(70, Number(c.promoDescuentoPct) || 0));
+    PROMO.promoHasta = String(c.promoHasta || '').slice(0, 10);
+    PROMO.promoAlcance = c.promoAlcance === 'seleccion' ? 'seleccion' : 'todos';
+    PROMO.promoProductos = Array.isArray(c.promoProductos) ? c.promoProductos.slice() : String(c.promoProductos || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    if (typeof c.promoVigente === 'boolean') PROMO.promoVigente = c.promoVigente;
+    else {
+      var vigente = PROMO.promoActiva;
+      if (vigente && PROMO.promoHasta) {
+        var hoy = new Date().toLocaleString('en-CA', { timeZone: 'America/Bogota' }).slice(0, 10);
+        if (hoy > PROMO.promoHasta) vigente = false;
+      }
+      PROMO.promoVigente = vigente;
+    }
+  }
+  function promoVigente() { return !!PROMO.promoVigente; }
+  function promoAplica(id) {
+    if (!promoVigente() || !(PROMO.promoDescuentoPct > 0)) return false;
+    if (PROMO.promoAlcance !== 'seleccion') return true;
+    return PROMO.promoProductos.indexOf(id) >= 0;
+  }
+  function precioFinal(p) { return promoAplica(p.id) ? Math.round(p.precio * (1 - PROMO.promoDescuentoPct / 100)) : p.precio; }
+  function htmlPrecio(p) {
+    if (!promoAplica(p.id)) return '<div class="precio">' + pesos(p.precio) + '</div>';
+    return '<div class="precio con-dto"><span class="antes">' + pesos(p.precio) + '</span><span class="ahora">' + pesos(precioFinal(p)) + '</span><span class="badge-dto">−' + PROMO.promoDescuentoPct + ' %</span></div>';
+  }
+  function textoPrecioWa(p) {
+    if (!promoAplica(p.id)) return pesos(p.precio);
+    return pesos(precioFinal(p)) + ' (antes ' + pesos(p.precio) + ', −' + PROMO.promoDescuentoPct + ' %)';
+  }
+  function pintarFranja() {
+    var el = $('#franja-promo'); if (!el) return;
+    if (promoVigente() && PROMO.promoTexto) { el.hidden = false; el.textContent = PROMO.promoTexto; }
+    else { el.hidden = true; el.textContent = ''; }
+  }
+  var refrescarFichaPromo = function () {};
+  function aplicarPreciosPromo() {
+    pintarFranja();
+    $$('.card[data-id]').forEach(function (card) {
+      var pr = prod(card.getAttribute('data-id')), el = $('.precio', card);
+      if (pr && el) el.outerHTML = htmlPrecio(pr);
+    });
+    $$('#sel-prod .op').forEach(function (b) {
+      var pr = prod(b.getAttribute('data-id')), tag = $('b', b);
+      if (pr && tag) tag.textContent = pesos(precioFinal(pr));
+    });
+    var hint = $('#info-precio-promo');
+    if (hint && F && F.productoId) {
+      var pr = prod(F.productoId);
+      if (pr && promoAplica(pr.id)) {
+        hint.hidden = false;
+        hint.textContent = 'Precio con −' + PROMO.promoDescuentoPct + ' % (lista ' + pesos(pr.precio) + '). Puede editarlo.';
+        if ($('#precio') && String($('#precio').value) === String(pr.precio)) { $('#precio').value = precioFinal(pr); calcular(); }
+      } else if (hint) { hint.hidden = true; }
+    }
+    refrescarFichaPromo();
+  }
+  function cargarConfigPublica() {
+    if (!C.API_URL) return Promise.resolve();
+    var sep = C.API_URL.indexOf('?') >= 0 ? '&' : '?';
+    return fetch(C.API_URL + sep + 'accion=config', { method: 'GET', redirect: 'follow' })
+      .then(function (r) { return r.json(); })
+      .catch(function () {
+        return fetch(C.API_URL, { method: 'POST', body: JSON.stringify({ accion: 'config' }), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow' })
+          .then(function (r) { return r.json(); });
+      })
+      .then(function (j) { if (j && j.ok && j.config) { setPromo(j.config); aplicarPreciosPromo(); } })
+      .catch(function () {});
+  }
+
   // ---------- Catálogo ----------
   var grid = $('#grid');
   if (grid) {
     grid.innerHTML = CAT.map(function (p) {
       var c0 = p.colores[0];
       return '<article class="card" data-id="' + p.id + '"><a class="card-foto" href="' + BASE + 'p/' + p.id + '/"><img src="' + img(p, c0.id, 'modelo') + '" alt="' + esc(p.nombre + ' color ' + c0.nombre) + '" loading="lazy" width="768" height="1024"></a>' +
-        '<div class="card-info"><span class="cat">' + esc(p.categoria) + '</span><h3><a href="' + BASE + 'p/' + p.id + '/">' + esc(p.nombre) + '</a></h3><div class="precio">' + pesos(p.precio) + '</div>' +
+        '<div class="card-info"><span class="cat">' + esc(p.categoria) + '</span><h3><a href="' + BASE + 'p/' + p.id + '/">' + esc(p.nombre) + '</a></h3>' + htmlPrecio(p) +
         '<div class="dots">' + p.colores.map(function (c, i) { return '<button type="button" class="dot' + (i ? '' : ' on') + '" style="background:' + c.hex + '" data-c="' + c.id + '" aria-label="Ver color ' + esc(c.nombre) + '"></button>'; }).join('') + '</div>' +
         '<span class="mini-t">' + tallasTxt(p) + ' · ' + p.colores.length + ' colores</span><a class="ver" href="' + BASE + 'p/' + p.id + '/">Ver detalle ›</a></div></article>';
     }).join('');
@@ -52,7 +128,7 @@
     var S = { color: (P.colores.filter(function (c) { return c.id === q; })[0] || P.colores[0]).id, talla: P.tallas.length === 1 ? P.tallas[0] : null };
     var g = P.guia;
     ficha.innerHTML = '<div class="ficha-top"><div class="gal" id="gal"></div><div class="gal-dots" id="gal-dots"></div><div class="thumbs" id="thumbs"></div></div>' +
-      '<div class="ficha-info"><span class="cat">' + esc(P.categoria) + '</span><h1>' + esc(P.nombre) + '</h1><div class="precio">' + pesos(P.precio) + '</div><p class="lead">' + esc(P.descripcion) + '</p>' +
+      '<div class="ficha-info"><span class="cat">' + esc(P.categoria) + '</span><h1>' + esc(P.nombre) + '</h1>' + htmlPrecio(P) + '<p class="lead">' + esc(P.descripcion) + '</p>' +
       '<div class="sel-t">Color <span id="color-nom"></span></div><div class="colores" id="colores">' + P.colores.map(function (c) { return '<button type="button" data-c="' + c.id + '"><i style="background:' + c.hex + '"></i>' + esc(c.nombre) + '</button>'; }).join('') + '</div>' +
       '<div class="sel-t">Talla <span>' + (P.tallas.length === 1 ? 'Se ajusta de S a L' : 'Tallas colombianas') + '</span></div><div class="tallas" id="tallas">' + P.tallas.map(function (t) { return '<button type="button" data-t="' + esc(t) + '">' + esc(t) + '</button>'; }).join('') + '</div>' +
       '<details class="bloque" open><summary>Guía de tallas</summary><p class="nota-g">' + esc(g.titulo) + '</p><table class="guia"><thead><tr>' + g.columnas.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
@@ -60,7 +136,7 @@
       '<details class="bloque"><summary>Detalles de la prenda</summary><dl class="det">' + P.detalles.map(function (d) { return '<dt>' + esc(d[0]) + '</dt><dd>' + esc(d[1]) + '</dd>'; }).join('') + '</dl></details>' +
       '<details class="bloque"><summary>Cuidado</summary><ul>' + P.cuidado.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ul></details>' +
       (C.WHATSAPP_DEMO ? '<p class="aviso-demo">Demo: el botón de WhatsApp usa un número de prueba.</p>' : '') + '</div>';
-    $('#barra').innerHTML = '<div class="bp-info"><span id="bp-sel"></span><b>' + pesos(P.precio) + '</b></div><button class="btn bp-sh" type="button" id="bp-sh" aria-label="Compartir">' + ICO_SH + '</button><a class="btn" id="bp-wa" href="#" target="_blank" rel="noopener">' + ICO_WA + 'Pedir por WhatsApp</a>';
+    $('#barra').innerHTML = '<div class="bp-info"><span id="bp-sel"></span><span id="bp-precio"><b>' + pesos(P.precio) + '</b></span></div><button class="btn bp-sh" type="button" id="bp-sh" aria-label="Compartir">' + ICO_SH + '</button><a class="btn" id="bp-wa" href="#" target="_blank" rel="noopener">' + ICO_WA + 'Pedir por WhatsApp</a>';
     var gal = $('#gal');
     function pintarColor() {
       var c = P.colores.filter(function (x) { return x.id === S.color; })[0], fotos = [['modelo', 'con modelo'], ['prenda', 'prenda sola']];
@@ -85,14 +161,22 @@
       $$('#tallas button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-t') === S.talla); });
       $('#bp-sel').textContent = c.nombre + ' · ' + (S.talla ? (S.talla === 'Única' ? 'Talla única' : 'Talla ' + S.talla) : 'Elija talla');
       $('#bp-wa').href = waNegocio('Hola, ' + C.NEGOCIO + '. Quiero pedir esta prenda:\n*' + P.nombre + '*\nColor: ' + c.nombre + '\nTalla: ' + (S.talla || '-') +
-        '\nPrecio: ' + pesos(P.precio) + '\n' + urlProducto(P) + '?c=' + c.id + '\n\n¿Está disponible? Entrega: recojo en tienda / contraentrega en Yopal / pago anticipado y envío.');
+        '\nPrecio: ' + textoPrecioWa(P) + '\n' + urlProducto(P) + '?c=' + c.id + '\n\n¿Está disponible? Entrega: recojo en tienda / contraentrega en Yopal / pago anticipado y envío.');
     }
     $('#bp-wa').addEventListener('click', function (e) {
       if (!S.talla) { e.preventDefault(); toast('Elija su talla antes de pedir'); $('#tallas').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
     });
-    $('#bp-sh').onclick = function () { compartir(P.nombre + ' · ' + pesos(P.precio), urlProducto(P) + '?c=' + S.color); };
+    $('#bp-sh').onclick = function () { compartir(P.nombre + ' · ' + pesos(precioFinal(P)), urlProducto(P) + '?c=' + S.color); };
+    refrescarFichaPromo = function () {
+      var box = $('.ficha-info .precio'); if (box) box.outerHTML = htmlPrecio(P);
+      var bp = $('#bp-precio');
+      if (bp) bp.innerHTML = promoAplica(P.id) ? '<span class="antes">' + pesos(P.precio) + '</span><b>' + pesos(precioFinal(P)) + '</b>' : '<b>' + pesos(P.precio) + '</b>';
+      actualizarPedido();
+    };
     pintarColor();
   }
+
+  cargarConfigPublica();
 
   // ---------- Panel privado ----------
   var modal = $('#modal-pin'); if (!modal) return;
@@ -156,7 +240,12 @@
       $('#f-tallas').innerHTML = p.tallas.map(function (t) { return '<button type="button" class="chip' + (F.talla === t ? ' on' : '') + '" data-v="' + esc(t) + '">' + esc(t) + '</button>'; }).join('');
       $$('#f-colores .chip').forEach(function (c) { c.onclick = function () { F.color = c.getAttribute('data-v'); marcar('#f-colores .chip', F.color); }; });
       $$('#f-tallas .chip').forEach(function (c) { c.onclick = function () { F.talla = c.getAttribute('data-v'); marcar('#f-tallas .chip', F.talla); }; });
-      $('#bloque-var').hidden = false; $('#precio').value = p.precio; calcular();
+      $('#bloque-var').hidden = false; $('#precio').value = precioFinal(p); calcular();
+      var hp = $('#info-precio-promo');
+      if (hp) {
+        if (promoAplica(p.id)) { hp.hidden = false; hp.textContent = 'Precio con −' + PROMO.promoDescuentoPct + ' % (lista ' + pesos(p.precio) + '). Puede editarlo.'; }
+        else { hp.hidden = true; hp.textContent = ''; }
+      }
     };
   });
   var ESTADOS_POR = {
@@ -359,9 +448,77 @@
     var sc = $('.graf-scroll', panel);
     if (sc) sc.addEventListener('scroll', cerrar, { passive: true });
   }
+
+  function htmlFranjaPromo() {
+    var a = PROMO.promoActiva, txt = PROMO.promoTexto || '', pct = PROMO.promoDescuentoPct || 0, alcance = PROMO.promoAlcance || 'todos';
+    var h = '<div class="panel promo-card" id="promo-card"><h3>Franja de promoción</h3>';
+    h += '<label class="switch"><input type="checkbox" id="promo-activa"' + (a ? ' checked' : '') + '> Promoción activa</label>';
+    h += '<label class="mini" for="promo-texto">Texto de la cinta (máx. 80)</label>';
+    h += '<textarea class="campo" id="promo-texto" maxlength="80" rows="3" placeholder="Temporada decembrina: 10 % de descuento en toda la tienda">' + esc(txt) + '</textarea>';
+    h += '<p class="mini-n" id="promo-texto-n">' + txt.length + ' / 80</p>';
+    h += '<div class="franja-promo preview" id="promo-preview"' + (txt ? '' : ' hidden') + '>' + esc(txt) + '</div>';
+    h += '<div class="fila2"><div><label class="mini" for="promo-pct">Descuento %</label>';
+    h += '<input class="campo" id="promo-pct" type="number" inputmode="numeric" min="0" max="70" step="1" value="' + pct + '"></div>';
+    h += '<div><label class="mini" for="promo-hasta">Hasta (opcional)</label>';
+    h += '<input class="campo" id="promo-hasta" type="date" value="' + esc(PROMO.promoHasta || '') + '"></div></div>';
+    h += '<label class="mini">Aplicar a</label><div class="chips" id="promo-alcance">';
+    h += '<button type="button" class="chip' + (alcance !== 'seleccion' ? ' on' : '') + '" data-v="todos">Toda la tienda</button>';
+    h += '<button type="button" class="chip' + (alcance === 'seleccion' ? ' on' : '') + '" data-v="seleccion">Prendas seleccionadas</button></div>';
+    h += '<div class="promo-lista" id="promo-lista"' + (alcance === 'seleccion' ? '' : ' hidden') + '>';
+    h += CAT.map(function (p) {
+      var on = PROMO.promoProductos.indexOf(p.id) >= 0;
+      return '<label class="promo-item"><input type="checkbox" value="' + esc(p.id) + '"' + (on ? ' checked' : '') + '>' +
+        '<img src="' + img(p, p.colores[0].id, 'modelo', true) + '" alt="" width="40" height="54">' +
+        '<span>' + esc(p.nombre) + '<small>' + pesos(p.precio) + '</small></span></label>';
+    }).join('');
+    h += '</div><button class="btn btn-oro" type="button" id="promo-guardar">Guardar promoción</button></div>';
+    return h;
+  }
+  function activarFranjaPromo(root) {
+    var card = $('#promo-card', root); if (!card) return;
+    var texto = $('#promo-texto', card), prev = $('#promo-preview', card), n = $('#promo-texto-n', card);
+    var lista = $('#promo-lista', card);
+    function preview() {
+      var v = texto.value.trim();
+      n.textContent = texto.value.length + ' / 80';
+      if (v) { prev.hidden = false; prev.textContent = v; } else { prev.hidden = true; prev.textContent = ''; }
+    }
+    texto.oninput = preview;
+    $$('#promo-alcance .chip', card).forEach(function (b) {
+      b.onclick = function () {
+        $$('#promo-alcance .chip', card).forEach(function (x) { x.classList.toggle('on', x === b); });
+        lista.hidden = b.getAttribute('data-v') !== 'seleccion';
+      };
+    });
+    $('#promo-guardar', card).onclick = function () {
+      var b = $('#promo-guardar', card);
+      var alcance = ($('#promo-alcance .chip.on', card) || { getAttribute: function () { return 'todos'; } }).getAttribute('data-v');
+      var ids = $$('#promo-lista input:checked', card).map(function (i) { return i.value; });
+      var pct = parseInt($('#promo-pct', card).value, 10);
+      if (isNaN(pct)) pct = 0;
+      b.disabled = true; b.textContent = 'Guardando…';
+      api({
+        accion: 'guardarConfig',
+        promoActiva: $('#promo-activa', card).checked,
+        promoTexto: texto.value,
+        promoDescuentoPct: pct,
+        promoHasta: $('#promo-hasta', card).value,
+        promoAlcance: alcance,
+        promoProductos: ids
+      }).then(function (j) {
+        setPromo(j.config);
+        aplicarPreciosPromo();
+        toast('✔ Promoción actualizada' + (PROMO.promoVigente ? (PROMO.promoAlcance === 'seleccion' ? ' · ' + PROMO.promoProductos.length + ' prendas' : ' · toda la tienda') : ' · cinta oculta'));
+      }).catch(function (err) { toast(err.message, 4000); })
+        .then(function () { b.disabled = false; b.textContent = 'Guardar promoción'; });
+    };
+  }
+
   function pintarTablero(j) {
     var r = j.resumen, h = '';
+    if (j.config) setPromo(j.config);
     h += '<button type="button" class="chip-cumple" id="ir-cumples"><span>🎂 <b>' + j.cumpleHoy.length + ' hoy</b> · ' + j.cumpleMes.length + ' este mes</span><span class="hint">Ver en Clientes ›</span></button>';
+    h += htmlFranjaPromo();
     var k = function (t, o, cls) { return '<div class="kpi ' + (cls || '') + '"><span>' + t + '</span><b>' + pesos(o.total) + '</b><small>' + o.ventas + ' ventas · ' + o.unidades + ' und</small></div>'; };
     h += '<div class="kpis">' + k('Hoy', r.hoy, 'oro') + k('Esta semana', r.semana) + k('Este mes', r.mes) + k('Mes anterior', r.mesAnterior) + '</div>';
     var pc = j.porCobrar;
@@ -388,6 +545,7 @@
     var t = $('#tablero'); t.innerHTML = h;
     $('#ir-cumples').onclick = function () { pestana('clientes'); };
     activarGrafica(t);
+    activarFranjaPromo(t);
     $('#recargar').onclick = function (e) { e.preventDefault(); cargarTablero(); };
     $$('[data-est]', t).forEach(function (b) {
       b.onclick = function () {
