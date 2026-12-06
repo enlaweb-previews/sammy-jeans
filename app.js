@@ -239,6 +239,27 @@
       (c.tallaSup || c.tallaJean ? ' · tallas ' + (c.tallaSup || '—') + ' / ' + (c.tallaJean || '—') : '') + (c.preferencias ? '<br>' + esc(c.preferencias) : '') + '</small></div>' +
       '<div class="der">' + (c.celular ? '<a class="btn-ico" target="_blank" rel="noopener" aria-label="Felicitar por WhatsApp" href="' + waCliente(c.celular, msgCumple(c, hoy)) + '">' + ICO_WA + '</a>' : '') + '</div></div>';
   }
+  function hoyBogota() {
+    var p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    var g = function (t) { return Number(p.filter(function (x) { return x.type === t; })[0].value); };
+    return { y: g('year'), m: g('month'), d: g('day') };
+  }
+  function agruparCumples(lista) {
+    var h = hoyBogota(), hoy = [], mes = [];
+    (lista || []).forEach(function (c) {
+      var dia = Number(c.dia), mesN = Number(c.mes);
+      if (!dia || mesN !== h.m) return;
+      var x = { nombre: c.nombre, celular: c.celular, dia: dia, mes: mesN, tallaSup: c.tallaSup, tallaJean: c.tallaJean, preferencias: c.preferencias, total: c.total, faltan: dia - h.d };
+      if (dia === h.d) hoy.push(x); else mes.push(x);
+    });
+    mes.sort(function (a, b) { return a.dia - b.dia; });
+    return { hoy: hoy, mes: mes, mesNombre: MESES[h.m - 1] };
+  }
+  function htmlBloqueCumple(g) {
+    return '<div class="panel cumple"><h3>Cumpleaños <small style="color:var(--perla)">' + g.mesNombre + '</small></h3><div class="sub">Hoy</div>' +
+      (g.hoy.length ? g.hoy.map(function (c) { return itemCumple(c, true); }).join('') : '<p class="vacio">Nadie cumple años hoy.</p>') +
+      '<div class="sub">Este mes (' + g.mes.length + ')</div>' + (g.mes.length ? g.mes.map(function (c) { return itemCumple(c, false); }).join('') : '<p class="vacio">Sin más cumpleaños este mes.</p>') + '</div>';
+  }
   function ranking(lista, campo) {
     if (!lista.length) return '<p class="cargando">Sin datos</p>';
     var max = Math.max.apply(null, lista.map(function (x) { return x[campo]; })) || 1;
@@ -252,10 +273,7 @@
   }
   function pintarTablero(j) {
     var r = j.resumen, h = '';
-    var hoyD = new Date(j.hoy + 'T12:00:00-05:00');
-    h += '<div class="panel cumple"><h3>Cumpleaños <small style="color:var(--perla)">' + MESES[hoyD.getMonth()] + '</small></h3><div class="sub">Hoy</div>' +
-      (j.cumpleHoy.length ? j.cumpleHoy.map(function (c) { return itemCumple(c, true); }).join('') : '<p class="vacio">Nadie cumple años hoy.</p>') +
-      '<div class="sub">Este mes (' + j.cumpleMes.length + ')</div>' + (j.cumpleMes.length ? j.cumpleMes.map(function (c) { return itemCumple(c, false); }).join('') : '<p class="vacio">Sin más cumpleaños este mes.</p>') + '</div>';
+    h += '<button type="button" class="chip-cumple" id="ir-cumples"><span>🎂 <b>' + j.cumpleHoy.length + ' hoy</b> · ' + j.cumpleMes.length + ' este mes</span><span class="hint">Ver en Clientes ›</span></button>';
     var k = function (t, o, cls) { return '<div class="kpi ' + (cls || '') + '"><span>' + t + '</span><b>' + pesos(o.total) + '</b><small>' + o.ventas + ' ventas · ' + o.unidades + ' und</small></div>'; };
     h += '<div class="kpis">' + k('Hoy', r.hoy, 'oro') + k('Esta semana', r.semana) + k('Este mes', r.mes) + k('Mes anterior', r.mesAnterior) + '</div>';
     var pc = j.porCobrar;
@@ -282,6 +300,7 @@
     }).join('') + '</div>';
     h += '<p style="text-align:center;color:var(--gris);font-size:13px">Actualizado: ' + fechaCorta(j.generado) + ' · <a href="#" id="recargar">Actualizar</a></p>';
     var t = $('#tablero'); t.innerHTML = h;
+    $('#ir-cumples').onclick = function () { pestana('clientes'); };
     $('#recargar').onclick = function (e) { e.preventDefault(); cargarTablero(); };
     $$('[data-est]', t).forEach(function (b) {
       b.onclick = function () {
@@ -296,10 +315,15 @@
 
   // Clientes (mini CRM)
   function pintarClientes() {
+    var g = agruparCumples(CLIENTES), celHoy = {}, celMes = {};
+    g.hoy.forEach(function (c) { celHoy[c.celular || c.nombre] = 1; });
+    g.mes.forEach(function (c) { celMes[c.celular || c.nombre] = 1; });
+    $('#bloque-cumple').innerHTML = htmlBloqueCumple(g);
     var q = $('#buscar').value.trim().toLowerCase(), qd = q.replace(/\D/g, '');
     var lista = CLIENTES.filter(function (c) { return !q || c.nombre.toLowerCase().indexOf(q) >= 0 || (qd && c.celular.indexOf(qd) >= 0); });
     $('#lista-cli').innerHTML = '<div class="panel"><h3>Clientas <small>' + lista.length + '</small></h3>' + (lista.length ? lista.map(function (c) {
-      return '<div class="item"><div class="izq"><b>' + esc(c.nombre) + '</b><small>' + esc(c.celular || 'sin celular') + (c.dia ? ' · 🎂 ' + c.dia + ' ' + MESES[c.mes - 1].slice(0, 3) : '') +
+      var k = c.celular || c.nombre, badge = celHoy[k] ? '<span class="badge-cumple hoy">🎂 hoy</span>' : celMes[k] ? '<span class="badge-cumple">🎂 este mes</span>' : '';
+      return '<div class="item"><div class="izq"><b>' + esc(c.nombre) + badge + '</b><small>' + esc(c.celular || 'sin celular') + (c.dia ? ' · 🎂 ' + c.dia + ' ' + MESES[c.mes - 1].slice(0, 3) : '') +
         ' · tallas ' + esc(c.tallaSup || '—') + ' / ' + esc(c.tallaJean || '—') + '<br>' + c.compras + ' compras · ' + pesos(c.total) + (c.ultima ? ' · última ' + c.ultima.slice(8) + '/' + c.ultima.slice(5, 7) : '') +
         (c.preferencias ? '<br>' + esc(c.preferencias) : '') + '</small></div><div class="der">' +
         (c.celular ? '<a class="btn-ico" target="_blank" rel="noopener" aria-label="WhatsApp" href="' + waCliente(c.celular, 'Hola, ' + primer(c.nombre) + '. Te saluda Samuel de ' + C.NEGOCIO + '. ') + '">' + ICO_WA + '</a>' : '') +
